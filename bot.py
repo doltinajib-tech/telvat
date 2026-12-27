@@ -1,154 +1,28 @@
-import os
-import time
-import threading
-import requests
-import telebot
+import os, time, threading, requests, telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 from flask import Flask
 
-TOKEN = os.environ.get("BOT_TOKEN")
-bot = telebot.TeleBot(TOKEN)
+bot = telebot.TeleBot(os.environ.get("BOT_TOKEN"))
 app = Flask(__name__)
-
-users = {}
-seen_jobs = set()
+users, seen_jobs = {}, set()
 
 TEXTS = {
-    "de": {
-        "welcome": "👋 Willkommen beim intelligenten Job-Bot für die Schweiz, Deutschland und Österreich!\n\n🤖 Dieser Bot sammelt rund um die Uhr neue Angebote und sendet sie Ihnen sofort zu.\n\nBitte wählen Sie Ihr Zielland:",
-        "ch": "🇨🇭 Schweiz",
-        "de": "🇩🇪 Deutschland",
-        "at": "🇦🇹 Österreich",
-        "vip": "💎 VIP-Abo",
-        "change_lang": "🌐 Sprache ändern",
-        "selected": "Land ausgewählt:",
-        "active": "✅ Automatische Suche für {country} aktiviert.\nAktuelle Angebote werden geladen...",
-        "vip_text": "💎 VIP-Mitgliedschaft\n\n✅ Direkter Kontakt zu Arbeitgebern.\n✅ Angebote 15 Minuten früher erhalten.",
-        "pay_btn": "⭐️ Mit Telegram Stars zahlen",
-        "pay_msg": "Das automatische Zahlungssystem wird bald freigeschaltet.",
-        "job_header": "💼 Neues Stellenangebot",
-        "title": "📌 Position:",
-        "company": "🏢 Firma:",
-        "location": "📍 Ort:",
-        "link": "🔗 Zum Angebot:"
-    },
-    "en": {
-        "welcome": "👋 Welcome to the Smart Job Bot for Switzerland, Germany, and Austria!\n\n🤖 This bot collects new listings 24/7 and sends them to you instantly.\n\nPlease select your target country:",
-        "ch": "🇨🇭 Switzerland",
-        "de": "🇩🇪 Germany",
-        "at": "🇦🇹 Austria",
-        "vip": "💎 VIP Subscription",
-        "change_lang": "🌐 Change Language",
-        "selected": "Country selected:",
-        "active": "✅ Auto-search activated for {country}.\nChecking latest listings...",
-        "vip_text": "💎 VIP Subscription\n\n✅ Direct contact links to employers.\n✅ Receive listings 15 minutes earlier.",
-        "pay_btn": "⭐️ Pay with Telegram Stars",
-        "pay_msg": "Automatic payment gateway is being connected and will be live soon.",
-        "job_header": "💼 New Job Opportunity",
-        "title": "📌 Title:",
-        "company": "🏢 Company:",
-        "location": "📍 Location:",
-        "link": "🔗 View Listing:"
-    },
-    "tr": {
-        "welcome": "👋 İsviçre, Almanya ve Avusturya Akıllı İş Botuna Hoş Geldiniz!\n\n🤖 Bu bot 7/24 yeni ilanları toplar ve yayınlandığı anda size gönderir.\n\nLütfen hedef ülkenizi seçin:",
-        "ch": "🇨🇭 İsviçre",
-        "de": "🇩🇪 Almanya",
-        "at": "🇦🇹 Avusturya",
-        "vip": "💎 VIP Üyelik",
-        "change_lang": "🌐 Dili Değiştir",
-        "selected": "Ülke seçildi:",
-        "active": "✅ {country} için otomatik arama etkinleştirildi.\nSon ilanlar kontrol ediliyor...",
-        "vip_text": "💎 VIP Üyelik\n\n✅ İşverenlerle doğrudan iletişim.\n✅ İlanları 15 dakika daha erken alma.",
-        "pay_btn": "⭐️ Telegram Stars ile Öde",
-        "pay_msg": "Otomatik ödeme sistemi yakında aktif olacaktır.",
-        "job_header": "💼 Yeni İş Fırsatı",
-        "title": "📌 Pozisyon:",
-        "company": "🏢 Şirket:",
-        "location": "📍 Konum:",
-        "link": "🔗 İlan Bağlantısı:"
-    },
-    "es": {
-        "welcome": "👋 ¡Bienvenido al Bot Inteligente de Empleo para Suiza, Alemania y Austria!\n\n🤖 Este bot recopila nuevas ofertas las 24 horas y te las envía al instante.\n\nPor favor, selecciona tu país de destino:",
-        "ch": "🇨🇭 Suiza",
-        "de": "🇩🇪 Alemania",
-        "at": "🇦🇹 Austria",
-        "vip": "💎 Suscripción VIP",
-        "change_lang": "🌐 Cambiar idioma",
-        "selected": "País seleccionado:",
-        "active": "✅ Búsqueda automática activada para {country}.\nCargando últimas ofertas...",
-        "vip_text": "💎 Membresía VIP\n\n✅ Enlaces directos con empleadores.\n✅ Recibe las ofertas 15 minutos antes.",
-        "pay_btn": "⭐️ Pagar con Telegram Stars",
-        "pay_msg": "La pasarela de pago automática se activará muy pronto.",
-        "job_header": "💼 Nueva Oferta de Empleo",
-        "title": "📌 Puesto:",
-        "company": "🏢 Empresa:",
-        "location": "📍 Ubicación:",
-        "link": "🔗 Ver oferta:"
-    },
-    "fr": {
-        "welcome": "👋 Bienvenue sur le Bot Intelligent d'Emploi pour la Suisse, l'Allemagne et l'Autriche !\n\n🤖 Ce bot collecte les nouvelles annonces 24h/24 et vous les envoie instantanément.\n\nVeuillez sélectionner votre pays cible :",
-        "ch": "🇨🇭 Suisse",
-        "de": "🇩🇪 Allemagne",
-        "at": "🇦🇹 Autriche",
-        "vip": "💎 Abonnement VIP",
-        "change_lang": "🌐 Changer de langue",
-        "selected": "Pays sélectionné :",
-        "active": "✅ Recherche automatique activée pour {country}.\nChargement des dernières offres...",
-        "vip_text": "💎 Adhésion VIP\n\n✅ Liens directs avec les employeurs.\n✅ Recevez les annonces 15 minutes plus tôt.",
-        "pay_btn": "⭐️ Payer avec Telegram Stars",
-        "pay_msg": "La passerelle de paiement automatique sera bientôt activée.",
-        "job_header": "💼 Nouvelle Offre d'Emploi",
-        "title": "📌 Poste :",
-        "company": "🏢 Entreprise :",
-        "location": "📍 Lieu :",
-        "link": "🔗 Voir l'offre :"
-    },
-    "it": {
-        "welcome": "👋 Benvenuto nel Bot Intelligente di Lavoro per Svizzera, Germania e Austria!\n\n🤖 Questo bot raccoglie nuove offerte 24 ore su 24 e te le invia all'istante.\n\nSeleziona il tuo paese di destinazione:",
-        "ch": "🇨🇭 Svizzera",
-        "de": "🇩🇪 Germania",
-        "at": "🇦🇹 Austria",
-        "vip": "💎 Abbonamento VIP",
-        "change_lang": "🌐 Cambia lingua",
-        "selected": "Paese selezionato:",
-        "active": "✅ Ricerca automatica attivata per {country}.\nCaricamento ultime offerte...",
-        "vip_text": "💎 Iscrizione VIP\n\n✅ Contatto diretto con datori di lavoro.\n✅ Ricevi gli annunci 15 minuti prima.",
-        "pay_btn": "⭐️ Paga con Telegram Stars",
-        "pay_msg": "Il sistema di pagamento automatico sarà attivo a breve.",
-        "job_header": "💼 Nuova Offerta di Lavoro",
-        "title": "📌 Posizione:",
-        "company": "🏢 Azienda:",
-        "location": "📍 Località:",
-        "link": "🔗 Vedi offerta:"
-    },
-    "fa": {
-        "welcome": "👋 سلام! به ربات هوشمند کاریابی سوئیس، آلمان و اتریش خوش آمدید.\n\n🤖 این ربات به صورت ۲۴ ساعته آگهی‌های جدید را جمع‌آوری کرده و به محض انتشار برای شما می‌فرستد.\n\nلطفاً کشور مورد نظر خود را انتخاب کنید:",
-        "ch": "🇨🇭 سوئیس",
-        "de": "🇩🇪 آلمان",
-        "at": "🇦🇹 اتریش",
-        "vip": "💎 خرید اشتراک VIP",
-        "change_lang": "🌐 تغییر زبان",
-        "selected": "کشور انتخاب شد:",
-        "active": "✅ جستجوی خودکار برای {country} فعال شد.\nدر حال بررسی آخرین آگهی‌ها...",
-        "vip_text": "💎 اشتراک ویژه (VIP)\n\n✅ لینک مستقیم تماس با کارفرما.\n✅ دریافت آگهی‌ها ۱۵ دقیقه زودتر از کاربران رایگان.",
-        "pay_btn": "⭐️ پرداخت با Telegram Stars",
-        "pay_msg": "درگاه پرداخت خودکار در حال اتصال است. به زودی فعال می‌شود.",
-        "job_header": "💼 فرصت شغلی جدید",
-        "title": "📌 عنوان:",
-        "company": "🏢 شرکت:",
-        "location": "📍 موقعیت:",
-        "link": "🔗 لینک آگهی:"
-    }
+    "de": {"w": "👋 Willkommen! Bitte wählen Sie Ihr Zielland:", "ch": "🇨🇭 Schweiz", "de": "🇩🇪 Deutschland", "at": "🇦🇹 Österreich", "vip": "💎 VIP-Abo", "cl": "🌐 Sprache", "sel": "Ausgewählt:", "act": "✅ Suche für {c} aktiv. Lade Angebote...", "vt": "💎 VIP:\n✅ Direkter Kontakt\n✅ 15 Min. früher", "pb": "⭐️ Mit Telegram Stars zahlen", "pm": "Zahlungssystem bald aktiv.", "jh": "💼 Neues Angebot", "t": "📌 Position:", "co": "🏢 Firma:", "lo": "📍 Ort:", "lk": "🔗 Link:"},
+    "en": {"w": "👋 Welcome! Please select your target country:", "ch": "🇨🇭 Switzerland", "de": "🇩🇪 Germany", "at": "🇦🇹 Austria", "vip": "💎 VIP", "cl": "🌐 Language", "sel": "Selected:", "act": "✅ Search active for {c}. Loading...", "vt": "💎 VIP:\n✅ Direct contact\n✅ 15 min earlier", "pb": "⭐️ Pay with Telegram Stars", "pm": "Payment coming soon.", "jh": "💼 New Job", "t": "📌 Title:", "co": "🏢 Company:", "lo": "📍 Location:", "lk": "🔗 Link:"},
+    "tr": {"w": "👋 Hoş Geldiniz! Lütfen ülkenizi seçin:", "ch": "🇨🇭 İsviçre", "de": "🇩🇪 Almanya", "at": "🇦🇹 Avusturya", "vip": "💎 VIP", "cl": "🌐 Dil", "sel": "Seçildi:", "act": "✅ {c} araması aktif. Yükleniyor...", "vt": "💎 VIP:\n✅ Doğrudan iletişim\n✅ 15 dk erken", "pb": "⭐️ Telegram Stars ile Öde", "pm": "Ödeme yakında aktif.", "jh": "💼 Yeni İş", "t": "📌 Pozisyon:", "co": "🏢 Şirket:", "lo": "📍 Konum:", "lk": "🔗 Bağlantı:"},
+    "es": {"w": "👋 ¡Bienvenido! Selecciona tu país:", "ch": "🇨🇭 Suiza", "de": "🇩🇪 Alemania", "at": "🇦🇹 Austria", "vip": "💎 VIP", "cl": "🌐 Idioma", "sel": "Seleccionado:", "act": "✅ Búsqueda activa para {c}. Cargando...", "vt": "💎 VIP:\n✅ Contacto directo\n✅ 15 min antes", "pb": "⭐️ Pagar con Telegram Stars", "pm": "Pago pronto disponible.", "jh": "💼 Nueva Oferta", "t": "📌 Puesto:", "co": "🏢 Empresa:", "lo": "📍 Ubicación:", "lk": "🔗 Enlace:"},
+    "fr": {"w": "👋 Bienvenue ! Choisissez votre pays :", "ch": "🇨🇭 Suisse", "de": "🇩🇪 Allemagne", "at": "🇦🇹 Autriche", "vip": "💎 VIP", "cl": "🌐 Langue", "sel": "Sélectionné :", "act": "✅ Recherche active pour {c}. Chargement...", "vt": "💎 VIP :\n✅ Contact direct\n✅ 15 min plus tôt", "pb": "⭐️ Payer avec Telegram Stars", "pm": "Paiement bientôt disponible.", "jh": "💼 Nouvelle Offre", "t": "📌 Poste :", "co": "🏢 Entreprise :", "lo": "📍 Lieu :", "lk": "🔗 Lien :"},
+    "it": {"w": "👋 Benvenuto! Seleziona il paese:", "ch": "🇨🇭 Svizzera", "de": "🇩🇪 Germania", "at": "🇦🇹 Austria", "vip": "💎 VIP", "cl": "🌐 Lingua", "sel": "Selezionato:", "act": "✅ Ricerca attiva per {c}. Caricamento...", "vt": "💎 VIP:\n✅ Contatto diretto\n✅ 15 min prima", "pb": "⭐️ Paga con Telegram Stars", "pm": "Pagamento attivo a breve.", "jh": "💼 Nuova Offerta", "t": "📌 Posizione:", "co": "🏢 Azienda:", "lo": "📍 Località:", "lk": "🔗 Link:"},
+    "fa": {"w": "👋 خوش آمدید! لطفاً کشور مورد نظر را انتخاب کنید:", "ch": "🇨🇭 سوئیس", "de": "🇩🇪 آلمان", "at": "🇦🇹 اتریش", "vip": "💎 اشتراک VIP", "cl": "🌐 تغییر زبان", "sel": "انتخاب شد:", "act": "✅ جستجو برای {c} فعال شد. در حال بارگذاری...", "vt": "💎 اشتراک VIP:\n✅ لینک مستقیم کارفرما\n✅ ۱۵ دقیقه زودتر", "pb": "⭐️ پرداخت با Telegram Stars", "pm": "درگاه پرداخت به زودی فعال می‌شود.", "jh": "💼 فرصت شغلی جدید", "t": "📌 عنوان:", "co": "🏢 شرکت:", "lo": "📍 موقعیت:", "lk": "🔗 لینک:"}
 }
 
 @app.route('/')
 def home():
-    return "DACH Multilingual Bot is running 24/7!"
+    return "Bot is running 24/7!"
 
-def get_language_menu():
-    markup = InlineKeyboardMarkup(row_width=2)
-    markup.add(
+def lang_menu():
+    m = InlineKeyboardMarkup(row_width=2)
+    m.add(
         InlineKeyboardButton("🇩🇪 Deutsch", callback_data="lang_de"),
         InlineKeyboardButton("🇬🇧 English", callback_data="lang_en"),
         InlineKeyboardButton("🇹🇷 Türkçe", callback_data="lang_tr"),
@@ -157,140 +31,90 @@ def get_language_menu():
         InlineKeyboardButton("🇮🇹 Italiano", callback_data="lang_it"),
         InlineKeyboardButton("🇮🇷 فارسی", callback_data="lang_fa")
     )
-    return markup
+    return m
 
-def get_main_menu(lang="de"):
+def main_menu(lang="de"):
     t = TEXTS.get(lang, TEXTS["de"])
-    markup = InlineKeyboardMarkup(row_width=2)
-    markup.add(
+    m = InlineKeyboardMarkup(row_width=2)
+    m.add(
         InlineKeyboardButton(t["ch"], callback_data="country_CH"),
         InlineKeyboardButton(t["de"], callback_data="country_DE"),
         InlineKeyboardButton(t["at"], callback_data="country_AT"),
         InlineKeyboardButton(t["vip"], callback_data="vip_info"),
-        InlineKeyboardButton(t["change_lang"], callback_data="select_lang")
+        InlineKeyboardButton(t["cl"], callback_data="select_lang")
     )
-    return markup
+    return m
 
 @bot.message_handler(commands=['start'])
-def send_welcome(message):
-    chat_id = message.chat.id
-    if chat_id not in users:
-        users[chat_id] = {"country": "ALL", "lang": "de", "vip": False}
-    
-    lang_prompt = (
-        "🌐 Bitte wählen Sie Ihre Sprache:\n"
-        "🌐 Please select your language:\n"
-        "🌐 Lütfen dilinizi seçin:\n"
-        "🌐 Selecciona tu idioma:\n"
-        "🌐 Choisissez votre langue :\n"
-        "🌐 Seleziona la tua lingua:\n"
-        "🌐 لطفاً زبان خود را انتخاب کنید:"
-    )
-    bot.send_message(chat_id, lang_prompt, reply_markup=get_language_menu())
+def start(msg):
+    cid = msg.chat.id
+    users.setdefault(cid, {"country": "ALL", "lang": "de"})
+    bot.send_message(cid, "🌐 Select Language / زبان را انتخاب کنید:", reply_markup=lang_menu())
 
-@bot.callback_query_handler(func=lambda call: True)
-def handle_query(call):
-    chat_id = call.message.chat.id
-    if chat_id not in users:
-        users[chat_id] = {"country": "ALL", "lang": "de", "vip": False}
+@bot.callback_query_handler(func=lambda c: True)
+def query(c):
+    cid = c.message.chat.id
+    users.setdefault(cid, {"country": "ALL", "lang": "de"})
+    if c.data == "select_lang":
+        bot.answer_callback_query(c.id)
+        start(c.message)
+    elif c.data.startswith("lang_"):
+        lang = c.data.split("_")[1]
+        users[cid]["lang"] = lang
+        bot.answer_callback_query(c.id)
+        bot.send_message(cid, TEXTS[lang]["w"], reply_markup=main_menu(lang))
+    elif c.data.startswith("country_"):
+        cnt = c.data.split("_")[1]
+        users[cid]["country"] = cnt
+        t = TEXTS[users[cid]["lang"]]
+        lbl = t[cnt.lower()]
+        bot.answer_callback_query(c.id, f"{t['sel']} {lbl}")
+        bot.send_message(cid, t["act"].format(c=lbl))
+        fetch_jobs(cid, cnt)
+    elif c.data == "vip_info":
+        t = TEXTS[users[cid]["lang"]]
+        bot.answer_callback_query(c.id)
+        m = InlineKeyboardMarkup().add(InlineKeyboardButton(t["pb"], callback_data="pay_stars"))
+        bot.send_message(cid, t["vt"], reply_markup=m)
+    elif c.data == "pay_stars":
+        t = TEXTS[users[cid]["lang"]]
+        bot.answer_callback_query(c.id)
+        bot.send_message(cid, t["pm"])
 
-    if call.data == "select_lang":
-        bot.answer_callback_query(call.id)
-        send_welcome(call.message)
-
-    elif call.data.startswith("lang_"):
-        lang = call.data.split("_")[1]
-        users[chat_id]["lang"] = lang
-        t = TEXTS.get(lang, TEXTS["de"])
-        bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, t["welcome"], reply_markup=get_main_menu(lang))
-
-    elif call.data.startswith("country_"):
-        country = call.data.split("_")[1]
-        users[chat_id]["country"] = country
-        lang = users[chat_id].get("lang", "de")
-        t = TEXTS.get(lang, TEXTS["de"])
-        
-        country_label = t[country.lower()]
-        bot.answer_callback_query(call.id, f"{t['selected']} {country_label}")
-
- bot.send_message(chat_id, t["active"].format(country=country_label))
- 
-        fetch_and_send_jobs(target_chat_id=chat_id, country_filter=country)
-
-    elif call.data == "vip_info":
-        lang = users[chat_id].get("lang", "de")
-        t = TEXTS.get(lang, TEXTS["de"])
-        bot.answer_callback_query(call.id)
-        markup = InlineKeyboardMarkup()
-        markup.add(InlineKeyboardButton(t["pay_btn"], callback_data="pay_stars"))
-        bot.send_message(chat_id, t["vip_text"], reply_markup=markup)
-
-    elif call.data == "pay_stars":
-        lang = users[chat_id].get("lang", "de")
-        t = TEXTS.get(lang, TEXTS["de"])
-        bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, t["pay_msg"])
-
-def format_job_message(job, lang="de"):
+def fmt(job, lang="de"):
     t = TEXTS.get(lang, TEXTS["de"])
-    title = job.get("title")
-    company = job.get("company_name")
-    location = job.get("location")
-    url = job.get("url")
-    return (
-        f"{t['job_header']}\n\n"
-        f"{t['title']} {title}\n"
-        f"{t['company']} {company}\n"
-        f"{t['location']} {location}\n\n"
-        f"{t['link']}\n{url}"
-    )
+    return f"{t['jh']}\n\n{t['t']} {job.get('title')}\n{t['co']} {job.get('company_name')}\n{t['lo']} {job.get('location')}\n\n{t['lk']}\n{job.get('url')}"
 
-def fetch_and_send_jobs(target_chat_id=None, country_filter="ALL"):
+def fetch_jobs(cid=None, cnt="ALL"):
     try:
-        response = requests.get("https://arbeitnow.com", timeout=15)
-        if response.status_code == 200:
-            all_jobs = response.json().get("data", [])
-            keywords = {
-                "CH": ["switzerland", "schweiz", "zurich", "zürich", "geneva", "basel", "bern"],
-                "DE": ["germany", "deutschland", "berlin", "munich", "münchen", "hamburg", "frankfurt", "remote"],
-                "AT": ["austria", "österreich", "vienna", "wien", "salzburg", "graz"]
-            }
-            if target_chat_id:
-                lang = users.get(target_chat_id, {}).get("lang", "de")
-                filtered_jobs = []
-                if country_filter in keywords:
-                    for job in all_jobs:
-                        loc = (job.get("location") or "").lower()
-                        if any(k in loc for k in keywords[country_filter]):
-                            filtered_jobs.append(job)
-                jobs_to_send = filtered_jobs[:5] if filtered_jobs else all_jobs[:5]
-                for job in jobs_to_send:
-                    msg = format_job_message(job, lang)
-                    bot.send_message(target_chat_id, msg, disable_web_page_preview=True)
+        r = requests.get("https://arbeitnow.com", timeout=15)
+        if r.status_code == 200:
+            jobs = r.json().get("data", [])
+            kw = {"CH": ["switzerland", "schweiz", "zurich", "zürich", "geneva", "basel", "bern"], "DE": ["germany", "deutschland", "berlin", "munich", "münchen", "hamburg", "frankfurt", "remote"], "AT": ["austria", "österreich", "vienna", "wien", "salzburg", "graz"]}
+            if cid:
+                lang = users.get(cid, {}).get("lang", "de")
+                flt = [j for j in jobs if any(k in (j.get("location") or "").lower() for k in kw.get(cnt, []))]
+                for j in (flt[:5] if flt else jobs[:5]):
+                    bot.send_message(cid, fmt(j, lang), disable_web_page_preview=True)
             else:
-                for job in all_jobs[:10]:
-                    job_id = job.get("slug")
-                    if job_id not in seen_jobs:
-                        seen_jobs.add(job_id)
-                        for uid, udata in list(users.items()):
+                for j in jobs[:10]:
+                    jid = j.get("slug")
+                    if jid not in seen_jobs:
+                        seen_jobs.add(jid)
+                        for u, d in list(users.items()):
                             try:
-                                u_lang = udata.get("lang", "de")
-                                msg = format_job_message(job, u_lang)
-                                bot.send_message(uid, msg, disable_web_page_preview=True)
+                                bot.send_message(u, fmt(j, d.get("lang", "de")), disable_web_page_preview=True)
                             except Exception:
                                 pass
     except Exception as e:
-        print("Error fetching jobs:", e)
+        print("Error:", e)
 
-def auto_scanner():
+def scanner():
     while True:
-        fetch_and_send_jobs()
+        fetch_jobs()
         time.sleep(900)
 
 if __name__ == "__main__":
-    threading.Thread(target=auto_scanner, daemon=True).start()
+    threading.Thread(target=scanner, daemon=True).start()
     threading.Thread(target=bot.infinity_polling, daemon=True).start()
-    port = int(os.environ.get("PORT", 8000))
-    app.run(host="0.0.0.0", port=port)
-
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))
