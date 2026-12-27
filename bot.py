@@ -215,6 +215,7 @@ def handle_query(call):
         bot.answer_callback_query(call.id, f"{t['selected']} {country_label}")
 
  bot.send_message(chat_id, t["active"].format(country=country_label))
+ 
         fetch_and_send_jobs(target_chat_id=chat_id, country_filter=country)
 
     elif call.data == "vip_info":
