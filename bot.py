@@ -1,8 +1,9 @@
 import os, time, threading, urllib.parse, requests, telebot
-from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
-from flask import Flask
+from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, WebApplnfo
+from flask import Flask, send_file
 from deep_translator import GoogleTranslator
-
+from google import genai
+from gtts import gTTS
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHANNEL_ID = "@dachjobhome2027"
 bot = telebot.TeleBot(BOT_TOKEN)
@@ -153,6 +154,90 @@ def auto_poster():
 @app.route('/')
 def home():
     return "Bot is alive!"
+    # --- شروع کدهای معلم زنده زبان ---
+ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+# حتما لینک سرور خودتان (مثلا لینک Render) را جایگزین لینک زیر کنید
+WEBAPP_URL = os.environ.get("RENDER_EXTERNAL_URL", "") + "/learn
+
+
+@app.route('/learn')
+def cartoon_teacher_page():
+    return send_file('learn.html')
+
+@bot.callback_query_handler(func=lambda call: call.data == "menu_learn")
+def open_cartoon_teacher(call):
+    markup = InlineKeyboardMarkup()
+    markup.add(InlineKeyboardButton("🎬 شروع کلاس زنده با کارتونک", web_app=WebAppInfo(url=WEBAPP_URL)))
+    markup.add(InlineKeyboardButton("🔙 بازگشت", callback_data="main_menu"))
+    bot.edit_message_text(
+        chat_id=call.message.chat.id,
+        message_id=call.message.message_id,
+        text="🎓 روی دکمه زیر بزنید یا هر سوالی دارید با دستور `/dars` بپرسید:",
+        parse_mode="Markdown",
+        reply_markup=markup
+    )
+
+@bot.message_handler(commands=['dars', 'ask', 'learn'])
+def smart_teacher_command(message):
+    user_query = message.text.split(maxsplit=1)
+    if len(user_query) < 2:
+        bot.reply_to(message, "📚 سوال یا جمله خود را بعد از `/dars` بنویسید.\nمثال:\n`/dars چطور در رستوران غذا سفارش بدهم؟`", parse_mode="Markdown")
+        return
+
+    question = user_query[1]
+    wait_msg = bot.reply_to(message, "🎓 معلم زبان در حال آماده کردن درس شماست...")
+
+    try:
+        prompt = f"""
+        تو یک معلم حرفه‌ای زبان آلمانی و انگلیسی هستی. کاربر این سوال یا درخواست آموزشی را دارد: "{question}"
+        فقط در ۳ خط کوتاه پاسخ بده:
+        خط اول: جمله یا مثال اصلی به زبان آلمانی (فقط متن آلمانی بدون کلمه اضافی)
+        خط دوم: ترجمه دقیق همان جمله به زبان انگلیسی (فقط متن انگلیسی بدون کلمه اضافی)
+        خط سوم: توضیح کوتاه به فارسی
+        """
+        response = ai_client.models.generate_content(
+            model='gemini-2.5-flash',
+            contents=prompt,
+        )
+        lines = [line.strip() for line in response.text.strip().split('\n') if line.strip()]
+        
+        german_sentence = lines[0].replace("خط اول:", "").replace("آلمانی:", "").strip()
+        english_sentence = lines[1].replace("خط دوم:", "").replace("انگلیسی:", "").strip()
+        persian_note = lines[2].replace("خط سوم:", "").strip() if len(lines) > 2 else ""
+
+        tts = gTTS(text=german_sentence, lang="de")
+        voice_file = f"teach_{message.chat.id}_{message.message_id}.mp3"
+        tts.save(voice_file)
+
+        encoded_de = urllib.parse.quote(german_sentence)
+        encoded_en = urllib.parse.quote(english_sentence)
+        live_cartoon_url = f"{WEBAPP_URL}?de={encoded_de}&en={encoded_en}"
+
+        markup = InlineKeyboardMarkup()
+        if message.chat.type == "private":
+            markup.add(InlineKeyboardButton("🎬 تدریس زنده با کارتونک", web_app=WebAppInfo(url=live_cartoon_url)))
+        else:
+            bot_username = bot.get_me().username
+            markup.add(InlineKeyboardButton("🎬 تدریس زنده با کارتونک", url=f"https://t.me{bot_username}?start=cartoon"))
+
+        reply_text = (
+            f"🇩🇪 **Deutsch:** `{german_sentence}`\n"
+            f"🇬🇧 **English:** `{english_sentence}`\n\n"
+            f"📖 **توضیح معلم:** {persian_note}"
+        )
+
+        with open(voice_file, "rb") as voice:
+            bot.send_voice(message.chat.id, voice, caption=reply_text, parse_mode="Markdown", reply_to_message_id=message.message_id, reply_markup=markup)
+
+        os.remove(voice_file)
+        bot.delete_message(message.chat.id, wait_msg.message_id)
+
+    except Exception as e:
+        bot.edit_message_text(f"❌ خطا در ارتباط با معلم زبان: {e}", message.chat.id, wait_msg.message_id)
+# --- پایان کدهای معلم زنده زبان ---
+
+
 
 if __name__ == "__main__":
     threading.Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))).start()
