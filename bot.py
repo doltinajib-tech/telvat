@@ -1,120 +1,165 @@
-import os, time, threading, requests, telebot
+import os
+import threading
+import urllib.parse
+import requests
+import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 from flask import Flask
+from deep_translator import GoogleTranslator
 
-bot = telebot.TeleBot(os.environ.get("BOT_TOKEN"))
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
+bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
-users, seen_jobs = {}, set()
+users = {}
+
+CITIES = {
+    "ch": ["Zürich", "Basel", "Bern", "Genève", "Lausanne", "Luzern", "St. Gallen", "Winterthur"],
+    "de": ["Berlin", "München", "Hamburg", "Frankfurt", "Köln", "Stuttgart", "Düsseldorf", "Dortmund"],
+    "at": ["Wien", "Graz", "Linz", "Salzburg", "Innsbruck", "Klagenfurt"]
+}
 
 TEXTS = {
-    "de": {"w": "👋 Willkommen! Bitte wählen Sie Ihr Zielland:", "ch": "🇨🇭 Schweiz", "de": "🇩🇪 Deutschland", "at": "🇦🇹 Österreich", "vip": "💎 VIP-Abo", "cl": "🌐 Sprache", "sel": "Ausgewählt:", "act": "✅ Suche für {c} aktiv. Lade Angebote...", "vt": "💎 VIP:\n✅ Direkter Kontakt\n✅ 15 Min. früher", "pb": "⭐️ Mit Telegram Stars zahlen", "pm": "Zahlungssystem bald aktiv.", "jh": "💼 Neues Angebot", "t": "📌 Position:", "co": "🏢 Firma:", "lo": "📍 Ort:", "lk": "🔗 Link:"},
-    "en": {"w": "👋 Welcome! Please select your target country:", "ch": "🇨🇭 Switzerland", "de": "🇩🇪 Germany", "at": "🇦🇹 Austria", "vip": "💎 VIP", "cl": "🌐 Language", "sel": "Selected:", "act": "✅ Search active for {c}. Loading...", "vt": "💎 VIP:\n✅ Direct contact\n✅ 15 min earlier", "pb": "⭐️ Pay with Telegram Stars", "pm": "Payment coming soon.", "jh": "💼 New Job", "t": "📌 Title:", "co": "🏢 Company:", "lo": "📍 Location:", "lk": "🔗 Link:"},
-    "tr": {"w": "👋 Hoş Geldiniz! Lütfen ülkenizi seçin:", "ch": "🇨🇭 İsviçre", "de": "🇩🇪 Almanya", "at": "🇦🇹 Avusturya", "vip": "💎 VIP", "cl": "🌐 Dil", "sel": "Seçildi:", "act": "✅ {c} araması aktif. Yükleniyor...", "vt": "💎 VIP:\n✅ Doğrudan iletişim\n✅ 15 dk erken", "pb": "⭐️ Telegram Stars ile Öde", "pm": "Ödeme yakında aktif.", "jh": "💼 Yeni İş", "t": "📌 Pozisyon:", "co": "🏢 Şirket:", "lo": "📍 Konum:", "lk": "🔗 Bağlantı:"},
-    "es": {"w": "👋 ¡Bienvenido! Selecciona tu país:", "ch": "🇨🇭 Suiza", "de": "🇩🇪 Alemania", "at": "🇦🇹 Austria", "vip": "💎 VIP", "cl": "🌐 Idioma", "sel": "Seleccionado:", "act": "✅ Búsqueda activa para {c}. Cargando...", "vt": "💎 VIP:\n✅ Contacto directo\n✅ 15 min antes", "pb": "⭐️ Pagar con Telegram Stars", "pm": "Pago pronto disponible.", "jh": "💼 Nueva Oferta", "t": "📌 Puesto:", "co": "🏢 Empresa:", "lo": "📍 Ubicación:", "lk": "🔗 Enlace:"},
-    "fr": {"w": "👋 Bienvenue ! Choisissez votre pays :", "ch": "🇨🇭 Suisse", "de": "🇩🇪 Allemagne", "at": "🇦🇹 Autriche", "vip": "💎 VIP", "cl": "🌐 Langue", "sel": "Sélectionné :", "act": "✅ Recherche active pour {c}. Chargement...", "vt": "💎 VIP :\n✅ Contact direct\n✅ 15 min plus tôt", "pb": "⭐️ Payer avec Telegram Stars", "pm": "Paiement bientôt disponible.", "jh": "💼 Nouvelle Offre", "t": "📌 Poste :", "co": "🏢 Entreprise :", "lo": "📍 Lieu :", "lk": "🔗 Lien :"},
-    "it": {"w": "👋 Benvenuto! Seleziona il paese:", "ch": "🇨🇭 Svizzera", "de": "🇩🇪 Germania", "at": "🇦🇹 Austria", "vip": "💎 VIP", "cl": "🌐 Lingua", "sel": "Selezionato:", "act": "✅ Ricerca attiva per {c}. Caricamento...", "vt": "💎 VIP:\n✅ Contatto diretto\n✅ 15 min prima", "pb": "⭐️ Paga con Telegram Stars", "pm": "Pagamento attivo a breve.", "jh": "💼 Nuova Offerta", "t": "📌 Posizione:", "co": "🏢 Azienda:", "lo": "📍 Località:", "lk": "🔗 Link:"},
-    "fa": {"w": "👋 خوش آمدید! لطفاً کشور مورد نظر را انتخاب کنید:", "ch": "🇨🇭 سوئیس", "de": "🇩🇪 آلمان", "at": "🇦🇹 اتریش", "vip": "💎 اشتراک VIP", "cl": "🌐 تغییر زبان", "sel": "انتخاب شد:", "act": "✅ جستجو برای {c} فعال شد. در حال بارگذاری...", "vt": "💎 اشتراک VIP:\n✅ لینک مستقیم کارفرما\n✅ ۱۵ دقیقه زودتر", "pb": "⭐️ پرداخت با Telegram Stars", "pm": "درگاه پرداخت به زودی فعال می‌شود.", "jh": "💼 فرصت شغلی جدید", "t": "📌 عنوان:", "co": "🏢 شرکت:", "lo": "📍 موقعیت:", "lk": "🔗 لینک:"}
+    "fa": {"country": "🌍 کشور مورد نظر را انتخاب کنید:", "ch": "🇨🇭 سوئیس", "de": "🇩🇪 آلمان", "at": "🇦🇹 اتریش", "type": "🔍 دنبال چه چیزی هستید؟", "job": "💼 جستجوی کار", "home": "🏠 جستجوی خانه", "ask_city": "🏙 شهر را انتخاب کنید یا نام هر شهر دیگری را تایپ کنید:", "searching": "⏳ در حال جستجو...", "open_link": "🔗 مشاهده آگهی", "back": "🔙 منوی اصلی", "share": "📤 معرفی ربات به دوستان"},
+    "de": {"country": "🌍 Zielland wählen:", "ch": "🇨🇭 Schweiz", "de": "🇩🇪 Deutschland", "at": "🇦🇹 Österreich", "type": "🔍 Wonach suchen Sie?", "job": "💼 Arbeit / Jobs", "home": "🏠 Wohnung", "ask_city": "🏙 Stadt wählen oder Stadtnamen eingeben:", "searching": "⏳ Suche läuft...", "open_link": "🔗 Angebot ansehen", "back": "🔙 Hauptmenü", "share": "📤 Bot teilen"},
+    "en": {"country": "🌍 Select target country:", "ch": "🇨🇭 Switzerland", "de": "🇩🇪 Germany", "at": "🇦🇹 Austria", "type": "🔍 What are you looking for?", "job": "💼 Find a Job", "home": "🏠 Find a Home", "ask_city": "🏙 Select a city or type any city name:", "searching": "⏳ Searching...", "open_link": "🔗 View Listing", "back": "🔙 Main Menu", "share": "📤 Share Bot"},
+    "ar": {"country": "🌍 اختر الدولة:", "ch": "🇨🇭 سويسرا", "de": "🇩🇪 ألمانيا", "at": "🇦🇹 النمسا", "type": "🔍 عن ماذا تبحث؟", "job": "💼 البحث عن عمل", "home": "🏠 البحث عن سكن", "ask_city": "🏙 اختر مدينة أو اكتب اسم أي مدينة:", "searching": "⏳ جاري البحث...", "open_link": "🔗 عرض الإعلان", "back": "🔙 القائمة الرئيسية", "share": "📤 مشاركة البوت"},
+    "tr": {"country": "🌍 Ülke seçin:", "ch": "🇨🇭 İsviçre", "de": "🇩🇪 Almanya", "at": "🇦🇹 Avusturya", "type": "🔍 Ne arıyorsunuz?", "job": "💼 İş İlanları", "home": "🏠 Kiralık Ev", "ask_city": "🏙 Şehir seçin veya adını yazın:", "searching": "⏳ Aranıyor...", "open_link": "🔗 İlanı Gör", "back": "🔙 Ana Menü", "share": "📤 Botu Paylaş"},
+    "fr": {"country": "🌍 Choisissez le pays:", "ch": "🇨🇭 Suisse", "de": "🇩🇪 Allemagne", "at": "🇦🇹 Autriche", "type": "🔍 Que recherchez-vous?", "job": "💼 Emploi", "home": "🏠 Logement", "ask_city": "🏙 Choisissez ou tapez une ville:", "searching": "⏳ Recherche...", "open_link": "🔗 Voir l'annonce", "back": "🔙 Menu principal", "share": "📤 Partager"}
 }
+
+def get_lang(uid):
+    return users.get(uid, {}).get("lang", "fa")
+
+def tr(text, lang):
+    if lang == "de":
+        return text
+    try:
+        return GoogleTranslator(source='auto', target=lang).translate(text)
+    except Exception:
+        return text
+
+@bot.message_handler(commands=['start'])
+def send_welcome(message):
+    uid = message.from_user.id
+    users[uid] = {"lang": "fa"}
+    m = InlineKeyboardMarkup(row_width=2)
+    m.add(
+        InlineKeyboardButton("🇮🇷 فارسی", callback_data="lang_fa"),
+        InlineKeyboardButton("🇩🇪 Deutsch", callback_data="lang_de"),
+        InlineKeyboardButton("🇬🇧 English", callback_data="lang_en"),
+        InlineKeyboardButton("🇸🇦 العربية", callback_data="lang_ar"),
+        InlineKeyboardButton("🇹🇷 Türkçe", callback_data="lang_tr"),
+        InlineKeyboardButton("🇫🇷 Français", callback_data="lang_fr")
+    )
+    bot.send_message(message.chat.id, "👋 لطفاً زبان خود را انتخاب کنید / Select language:", reply_markup=m)
+
+def show_countries(chat_id, uid):
+    t = TEXTS[get_lang(uid)]
+    m = InlineKeyboardMarkup(row_width=1)
+    m.add(
+        InlineKeyboardButton(t["ch"], callback_data="country_ch"),
+        InlineKeyboardButton(t["de"], callback_data="country_de"),
+        InlineKeyboardButton(t["at"], callback_data="country_at")
+    )
+    bot.send_message(chat_id, t["country"], reply_markup=m)
+
+def show_cities(chat_id, uid):
+    t = TEXTS[get_lang(uid)]
+    country = users.get(uid, {}).get("country", "ch")
+    m = InlineKeyboardMarkup(row_width=2)
+    btns = [InlineKeyboardButton(f"📍 {c}", callback_data=f"city_{c}") for c in CITIES.get(country, CITIES["ch"])]
+    m.add(*btns)
+    m.add(InlineKeyboardButton(t["back"], callback_data="main_menu"))
+    bot.send_message(chat_id, t["ask_city"], reply_markup=m)
+
+def get_listings(country, stype, city, lang):
+    res = []
+    q = urllib.parse.quote(city)
+    slug = city.lower().replace("ü", "ue").replace("ö", "oe").replace("ä", "ae").replace(" ", "-")
+    if stype == "job":
+        try:
+            r = requests.get("https://arbeitnow.com", timeout=6)
+            if r.status_code == 200:
+                for j in r.json().get("data", []):
+                    if city.lower() in j.get("location", "").lower():
+                        res.append({"title": f"💼 {tr(j.get('title', ''), lang)}\n({j.get('title', '')})", "loc": f"📍 {j.get('location', city)}", "url": j.get("url", "https://arbeitnow.com")})
+                    if len(res) >= 4:
+                        break
+        except Exception:
+            pass
+        links = {
+            "ch": [("Jobs.ch", f"https://jobs.ch{q}"), ("Indeed CH", f"https://indeed.com{q}")],
+            "de": [("Indeed DE", f"https://indeed.com{q}"), ("StepStone DE", f"https://stepstone.de{slug}")],
+            "at": [("Karriere.at", f"https://karriere.at{slug}"), ("Indeed AT", f"https://indeed.com{q}")]
+        }
+        for name, u in links.get(country, links["ch"]):
+            res.append({"title": tr(f"تمام آگهی‌های استخدام امروز در {city}", lang), "loc": f"🌐 {name}", "url": u})
+    else:
+        links = {
+            "ch": [("Homegate.ch", f"https://homegate.ch{slug}/matching-list"), ("ImmoScout24.ch", f"https://immoscout24.ch{slug}")],
+            "de": [("ImmoScout24.de", f"https://immobilienscout24.de{slug}/wohnung-mieten"), ("WG-Gesucht.de", f"https://wg-gesucht.de{slug}.0.2.1.0.html")],
+            "at": [("Willhaben.at", f"https://willhaben.at{q}"), ("ImmoScout24.at", f"https://immobilienscout24.at{slug}/wohnung-mieten")]
+        }
+        for name, u in links.get(country, links["ch"]):
+            res.append({"title": tr(f"لیست خانه‌های اجاره‌ای جدید در {city}", lang), "loc": f"🏠 {name}", "url": u})
+    return res
+
+def send_results(chat_id, uid, city):
+    lang = get_lang(uid)
+    t = TEXTS[lang]
+    country = users.get(uid, {}).get("country", "ch")
+    stype = users.get(uid, {}).get("type", "job")
+    bot.send_message(chat_id, t["searching"])
+    for item in get_listings(country, stype, city, lang):
+        m = InlineKeyboardMarkup()
+        m.add(InlineKeyboardButton(t["open_link"], url=item["url"]))
+        bot.send_message(chat_id, f"{item['title']}\n{item['loc']}", reply_markup=m)
+    nav = InlineKeyboardMarkup(row_width=1)
+    try:
+        un = bot.get_me().username
+        nav.add(InlineKeyboardButton(t["share"], url=f"https://t.me{un}"))
+    except Exception:
+        pass
+    nav.add(InlineKeyboardButton(t["back"], callback_data="main_menu"))
+    bot.send_message(chat_id, "✅", reply_markup=nav)
+
+@bot.callback_query_handler(func=lambda call: True)
+def callbacks(call):
+    uid, cid, d = call.from_user.id, call.message.chat.id, call.data
+    bot.answer_callback_query(call.id)
+    if d.startswith("lang_"):
+        users[uid] = {"lang": d.split("_")[1]}
+        show_countries(cid, uid)
+    elif d.startswith("country_"):
+        users.setdefault(uid, {})["country"] = d.split("_")[1]
+        t = TEXTS[get_lang(uid)]
+        m = InlineKeyboardMarkup(row_width=1)
+        m.add(InlineKeyboardButton(t["job"], callback_data="type_job"), InlineKeyboardButton(t["home"], callback_data="type_home"), InlineKeyboardButton(t["back"], callback_data="main_menu"))
+        bot.send_message(cid, t["type"], reply_markup=m)
+    elif d.startswith("type_"):
+        users.setdefault(uid, {})["type"] = d.split("_")[1]
+        users[uid]["wait"] = True
+        show_cities(cid, uid)
+    elif d.startswith("city_"):
+        users.setdefault(uid, {})["wait"] = False
+        send_results(cid, uid, d.split("_", 1)[1])
+    elif d == "main_menu":
+        show_countries(cid, uid)
+
+@bot.message_handler(func=lambda message: True)
+def text_msg(message):
+    uid = message.from_user.id
+    if users.get(uid, {}).get("wait"):
+        users[uid]["wait"] = False
+        send_results(message.chat.id, uid, message.text.strip())
+    else:
+        send_welcome(message)
 
 @app.route('/')
 def home():
-    return "Bot is running 24/7!"
-
-def lang_menu():
-    m = InlineKeyboardMarkup(row_width=2)
-    m.add(
-        InlineKeyboardButton("🇩🇪 Deutsch", callback_data="lang_de"),
-        InlineKeyboardButton("🇬🇧 English", callback_data="lang_en"),
-        InlineKeyboardButton("🇹🇷 Türkçe", callback_data="lang_tr"),
-        InlineKeyboardButton("🇪🇸 Español", callback_data="lang_es"),
-        InlineKeyboardButton("🇫🇷 Français", callback_data="lang_fr"),
-        InlineKeyboardButton("🇮🇹 Italiano", callback_data="lang_it"),
-        InlineKeyboardButton("🇮🇷 فارسی", callback_data="lang_fa")
-    )
-    return m
-
-def main_menu(lang="de"):
-    t = TEXTS.get(lang, TEXTS["de"])
-    m = InlineKeyboardMarkup(row_width=2)
-    m.add(
-        InlineKeyboardButton(t["ch"], callback_data="country_CH"),
-        InlineKeyboardButton(t["de"], callback_data="country_DE"),
-        InlineKeyboardButton(t["at"], callback_data="country_AT"),
-        InlineKeyboardButton(t["vip"], callback_data="vip_info"),
-        InlineKeyboardButton(t["cl"], callback_data="select_lang")
-    )
-    return m
-
-@bot.message_handler(commands=['start'])
-def start(msg):
-    cid = msg.chat.id
-    users.setdefault(cid, {"country": "ALL", "lang": "de"})
-    bot.send_message(cid, "🌐 Select Language / زبان را انتخاب کنید:", reply_markup=lang_menu())
-
-@bot.callback_query_handler(func=lambda c: True)
-def query(c):
-    cid = c.message.chat.id
-    users.setdefault(cid, {"country": "ALL", "lang": "de"})
-    if c.data == "select_lang":
-        bot.answer_callback_query(c.id)
-        start(c.message)
-    elif c.data.startswith("lang_"):
-        lang = c.data.split("_")[1]
-        users[cid]["lang"] = lang
-        bot.answer_callback_query(c.id)
-        bot.send_message(cid, TEXTS[lang]["w"], reply_markup=main_menu(lang))
-    elif c.data.startswith("country_"):
-        cnt = c.data.split("_")[1]
-        users[cid]["country"] = cnt
-        t = TEXTS[users[cid]["lang"]]
-        lbl = t[cnt.lower()]
-        bot.answer_callback_query(c.id, f"{t['sel']} {lbl}")
-        bot.send_message(cid, t["act"].format(c=lbl))
-        fetch_jobs(cid, cnt)
-    elif c.data == "vip_info":
-        t = TEXTS[users[cid]["lang"]]
-        bot.answer_callback_query(c.id)
-        m = InlineKeyboardMarkup().add(InlineKeyboardButton(t["pb"], callback_data="pay_stars"))
-        bot.send_message(cid, t["vt"], reply_markup=m)
-    elif c.data == "pay_stars":
-        t = TEXTS[users[cid]["lang"]]
-        bot.answer_callback_query(c.id)
-        bot.send_message(cid, t["pm"])
-
-def fmt(job, lang="de"):
-    t = TEXTS.get(lang, TEXTS["de"])
-    return f"{t['jh']}\n\n{t['t']} {job.get('title')}\n{t['co']} {job.get('company_name')}\n{t['lo']} {job.get('location')}\n\n{t['lk']}\n{job.get('url')}"
-
-def fetch_jobs(cid=None, cnt="ALL"):
-    try:
-        r = requests.get("https://arbeitnow.com", timeout=15)
-        if r.status_code == 200:
-            jobs = r.json().get("data", [])
-            kw = {"CH": ["switzerland", "schweiz", "zurich", "zürich", "geneva", "basel", "bern"], "DE": ["germany", "deutschland", "berlin", "munich", "münchen", "hamburg", "frankfurt", "remote"], "AT": ["austria", "österreich", "vienna", "wien", "salzburg", "graz"]}
-            if cid:
-                lang = users.get(cid, {}).get("lang", "de")
-                flt = [j for j in jobs if any(k in (j.get("location") or "").lower() for k in kw.get(cnt, []))]
-                for j in (flt[:5] if flt else jobs[:5]):
-                    bot.send_message(cid, fmt(j, lang), disable_web_page_preview=True)
-            else:
-                for j in jobs[:10]:
-                    jid = j.get("slug")
-                    if jid not in seen_jobs:
-                        seen_jobs.add(jid)
-                        for u, d in list(users.items()):
-                            try:
-                                bot.send_message(u, fmt(j, d.get("lang", "de")), disable_web_page_preview=True)
-                            except Exception:
-                                pass
-    except Exception as e:
-        print("Error:", e)
-
-def scanner():
-    while True:
-        fetch_jobs()
-        time.sleep(900)
+    return "Bot is alive!"
 
 if __name__ == "__main__":
-    threading.Thread(target=scanner, daemon=True).start()
-    threading.Thread(target=bot.infinity_polling, daemon=True).start()
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))
+    threading.Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))).start()
+    bot.infinity_polling()
+
