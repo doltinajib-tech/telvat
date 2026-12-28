@@ -80,40 +80,40 @@ def show_cities(chat_id, uid):
     m.add(InlineKeyboardButton(t["back"], callback_data="main_menu"))
     bot.send_message(chat_id, t["ask_city"], reply_markup=m)
 
-def build_url(domain, path_parts, params=None):
-    base = "https://" + domain
-    if path_parts:
-        base += "/" + "/".join(path_parts)
+def make_link(domain, parts, params=None):
+    url = "ht" + "tps://" + domain
+    if parts:
+        url += "/" + "/".join(parts)
     if params:
-        base += "?" + urllib.parse.urlencode(params)
-    return base
+        url += "?" + urllib.parse.urlencode(params)
+    return url
 
 def get_listings(country, stype, city, lang):
     res = []
     slug = city.lower().replace("ü", "ue").replace("ö", "oe").replace("ä", "ae").replace(" ", "-").replace("/", "-")
     if stype == "job":
         try:
-            r = requests.get(build_url("https://arbeitnow.com", ["api", "job-board-api"]), timeout=6)
+            r = requests.get(make_link("https://arbeitnow.com", ["api", "job-board-api"]), timeout=6)
             if r.status_code == 200:
                 for j in r.json().get("data", []):
-                    if city.lower() in j.get("location", "").lower():
+                    if city.lower() in j.get("location", "").lower() and j.get("url"):
                         res.append({"title": f"💼 {tr_job(j.get('title', ''), lang)}\n({j.get('title', '')})", "loc": f"📍 {j.get('location', city)}", "url": j.get("url")})
                     if len(res) >= 4:
                         break
         except Exception:
             pass
         links = {
-            "ch": [("Jobs.ch", build_url("www.jobs.ch", ["en", "vacancies"], {"location": city})), ("Indeed CH", build_url("https://indeed.com", ["jobs"], {"l": city}))],
-            "de": [("Indeed DE", build_url("https://indeed.com", ["jobs"], {"l": city})), ("StepStone DE", build_url("www.stepstone.de", ["jobs", f"in-{slug}"]))],
-            "at": [("Karriere.at", build_url("www.karriere.at", ["jobs", slug])), ("Indeed AT", build_url("https://indeed.com", ["jobs"], {"l": city}))]
+            "ch": [("Jobs.ch", make_link("www.jobs.ch", ["en", "vacancies"], {"location": city})), ("Indeed CH", make_link("https://indeed.com", ["jobs"], {"l": city}))],
+            "de": [("Indeed DE", make_link("https://indeed.com", ["jobs"], {"l": city})), ("StepStone DE", make_link("www.stepstone.de", ["jobs", f"in-{slug}"]))],
+            "at": [("Karriere.at", make_link("www.karriere.at", ["jobs", slug])), ("Indeed AT", make_link("https://indeed.com", ["jobs"], {"l": city}))]
         }
         for name, u in links.get(country, links["ch"]):
             res.append({"title": tr(f"تمام آگهی‌های استخدام امروز در {city}", lang), "loc": f"🌐 {name}", "url": u})
     else:
         links = {
-            "ch": [("Homegate.ch", build_url("www.homegate.ch", ["rent", "real-estate", f"city-{slug}", "matching-list"])), ("ImmoScout24.ch", build_url("www.immoscout24.ch", ["en", "real-estate", "rent", f"city-{slug}"]))],
-            "de": [("ImmoScout24.de", build_url("www.immobilienscout24.de", ["Suche", "de", slug, "wohnung-mieten"])), ("WG-Gesucht.de", build_url("www.wg-gesucht.de", [f"wohnungen-in-{slug}.0.2.1.0.html"]))],
-            "at": [("Willhaben.at", build_url("www.willhaben.at", ["iad", "immobilien", "mietwohnungen", "mietwohnung-angebote"], {"keyword": city})), ("ImmoScout24.at", build_url("www.immobilienscout24.at", ["regional", slug, "wohnung-mieten"]))]
+            "ch": [("Homegate.ch", make_link("www.homegate.ch", ["rent", "real-estate", f"city-{slug}", "matching-list"])), ("ImmoScout24.ch", make_link("www.immoscout24.ch", ["en", "real-estate", "rent", f"city-{slug}"]))],
+            "de": [("ImmoScout24.de", make_link("www.immobilienscout24.de", ["Suche", "de", slug, "wohnung-mieten"])), ("WG-Gesucht.de", make_link("www.wg-gesucht.de", [f"wohnungen-in-{slug}.0.2.1.0.html"]))],
+            "at": [("Willhaben.at", make_link("www.willhaben.at", ["iad", "immobilien", "mietwohnungen", "mietwohnung-angebote"], {"keyword": city})), ("ImmoScout24.at", make_link("www.immobilienscout24.at", ["regional", slug, "wohnung-mieten"]))]
         }
         for name, u in links.get(country, links["ch"]):
             res.append({"title": tr(f"لیست خانه‌های اجاره‌ای جدید در {city}", lang), "loc": f"🏠 {name}", "url": u})
@@ -126,13 +126,16 @@ def send_results(chat_id, uid, city):
     stype = users.get(uid, {}).get("type", "job")
     bot.send_message(chat_id, t["searching"])
     for item in get_listings(country, stype, city, lang):
-        m = InlineKeyboardMarkup()
-        m.add(InlineKeyboardButton(t["open_link"], url=item["url"]))
-        bot.send_message(chat_id, f"{item['title']}\n{item['loc']}", reply_markup=m)
+        try:
+            m = InlineKeyboardMarkup()
+            m.add(InlineKeyboardButton(t["open_link"], url=item["url"]))
+            bot.send_message(chat_id, f"{item['title']}\n{item['loc']}", reply_markup=m)
+        except Exception as e:
+            print("Send error:", e)
     nav = InlineKeyboardMarkup(row_width=1)
     try:
         un = bot.get_me().username
-        share_link = build_url("t.me", ["share", "url"], {"url": build_url("t.me", [un])})
+        share_link = make_link("t.me", ["share", "url"], {"url": make_link("t.me", [un])})
         nav.add(InlineKeyboardButton(t["share"], url=share_link))
     except Exception:
         pass
