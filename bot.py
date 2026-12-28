@@ -1,13 +1,10 @@
-import os
-import threading
-import urllib.parse
-import requests
-import telebot
+import os, time, threading, urllib.parse, requests, telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 from flask import Flask
 from deep_translator import GoogleTranslator
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
+CHANNEL_ID = "@dachjobhome2027"
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
 users = {}
@@ -27,66 +24,44 @@ TEXTS = {
     "fr": {"country": "🌍 Choisissez le pays:", "ch": "🇨🇭 Suisse", "de": "🇩🇪 Allemagne", "at": "🇦🇹 Autriche", "type": "🔍 Que recherchez-vous?", "job": "💼 Emploi", "home": "🏠 Logement", "ask_city": "🏙 Choisissez ou tapez une ville:", "searching": "⏳ Recherche...", "open_link": "🔗 Voir l'annonce", "back": "🔙 Menu principal", "share": "📤 Partager"}
 }
 
-def get_lang(uid):
-    return users.get(uid, {}).get("lang", "fa")
+def get_lang(uid): return users.get(uid, {}).get("lang", "fa")
 
 def tr(text, lang):
-    if lang == "fa":
-        return text
-    try:
-        return GoogleTranslator(source='fa', target=lang).translate(text)
-    except Exception:
-        return text
+    if lang == "fa": return text
+    try: return GoogleTranslator(source='fa', target=lang).translate(text)
+    except Exception: return text
 
 def tr_job(text, lang):
-    if lang == "de":
-        return text
-    try:
-        return GoogleTranslator(source='auto', target=lang).translate(text)
-    except Exception:
-        return text
+    if lang == "de": return text
+    try: return GoogleTranslator(source='auto', target=lang).translate(text)
+    except Exception: return text
+
+def make_link(domain, parts, params=None):
+    url = "ht" + "tps://" + domain.split("://")[-1]
+    if parts: url += "/" + "/".join(parts)
+    if params: url += "?" + urllib.parse.urlencode(params)
+    return url
 
 @bot.message_handler(commands=['start'])
 def send_welcome(message):
-    uid = message.from_user.id
-    users[uid] = {"lang": "fa"}
+    users[message.from_user.id] = {"lang": "fa"}
     m = InlineKeyboardMarkup(row_width=2)
-    m.add(
-        InlineKeyboardButton("🇮🇷 فارسی", callback_data="lang_fa"),
-        InlineKeyboardButton("🇩🇪 Deutsch", callback_data="lang_de"),
-        InlineKeyboardButton("🇬🇧 English", callback_data="lang_en"),
-        InlineKeyboardButton("🇸🇦 العربية", callback_data="lang_ar"),
-        InlineKeyboardButton("🇹🇷 Türkçe", callback_data="lang_tr"),
-        InlineKeyboardButton("🇫🇷 Français", callback_data="lang_fr")
-    )
+    m.add(InlineKeyboardButton("🇮🇷 فارسی", callback_data="lang_fa"), InlineKeyboardButton("🇩🇪 Deutsch", callback_data="lang_de"), InlineKeyboardButton("🇬🇧 English", callback_data="lang_en"), InlineKeyboardButton("🇸🇦 العربية", callback_data="lang_ar"), InlineKeyboardButton("🇹🇷 Türkçe", callback_data="lang_tr"), InlineKeyboardButton("🇫🇷 Français", callback_data="lang_fr"))
     bot.send_message(message.chat.id, "👋 لطفاً زبان خود را انتخاب کنید / Select language:", reply_markup=m)
 
 def show_countries(chat_id, uid):
     t = TEXTS[get_lang(uid)]
     m = InlineKeyboardMarkup(row_width=1)
-    m.add(
-        InlineKeyboardButton(t["ch"], callback_data="country_ch"),
-        InlineKeyboardButton(t["de"], callback_data="country_de"),
-        InlineKeyboardButton(t["at"], callback_data="country_at")
-    )
+    m.add(InlineKeyboardButton(t["ch"], callback_data="country_ch"), InlineKeyboardButton(t["de"], callback_data="country_de"), InlineKeyboardButton(t["at"], callback_data="country_at"))
     bot.send_message(chat_id, t["country"], reply_markup=m)
 
 def show_cities(chat_id, uid):
     t = TEXTS[get_lang(uid)]
     country = users.get(uid, {}).get("country", "ch")
     m = InlineKeyboardMarkup(row_width=2)
-    btns = [InlineKeyboardButton(f"📍 {c}", callback_data=f"city_{c}") for c in CITIES.get(country, CITIES["ch"])]
-    m.add(*btns)
+    m.add(*[InlineKeyboardButton(f"📍 {c}", callback_data=f"city_{c}") for c in CITIES.get(country, CITIES["ch"])])
     m.add(InlineKeyboardButton(t["back"], callback_data="main_menu"))
     bot.send_message(chat_id, t["ask_city"], reply_markup=m)
-
-def make_link(domain, parts, params=None):
-    url = "ht" + "tps://" + domain
-    if parts:
-        url += "/" + "/".join(parts)
-    if params:
-        url += "?" + urllib.parse.urlencode(params)
-    return url
 
 def get_listings(country, stype, city, lang):
     res = []
@@ -98,47 +73,30 @@ def get_listings(country, stype, city, lang):
                 for j in r.json().get("data", []):
                     if city.lower() in j.get("location", "").lower() and j.get("url"):
                         res.append({"title": f"💼 {tr_job(j.get('title', ''), lang)}\n({j.get('title', '')})", "loc": f"📍 {j.get('location', city)}", "url": j.get("url")})
-                    if len(res) >= 4:
-                        break
-        except Exception:
-            pass
-        links = {
-            "ch": [("Jobs.ch", make_link("www.jobs.ch", ["en", "vacancies"], {"location": city})), ("Indeed CH", make_link("https://indeed.com", ["jobs"], {"l": city}))],
-            "de": [("Indeed DE", make_link("https://indeed.com", ["jobs"], {"l": city})), ("StepStone DE", make_link("www.stepstone.de", ["jobs", f"in-{slug}"]))],
-            "at": [("Karriere.at", make_link("www.karriere.at", ["jobs", slug])), ("Indeed AT", make_link("https://indeed.com", ["jobs"], {"l": city}))]
-        }
-        for name, u in links.get(country, links["ch"]):
-            res.append({"title": tr(f"تمام آگهی‌های استخدام امروز در {city}", lang), "loc": f"🌐 {name}", "url": u})
+                    if len(res) >= 3: break
+        except Exception: pass
+        links = {"ch": [("Jobs.ch", make_link("www.jobs.ch", ["en", "vacancies"], {"location": city})), ("Indeed CH", make_link("https://indeed.com", ["jobs"], {"l": city}))], "de": [("Indeed DE", make_link("https://indeed.com", ["jobs"], {"l": city})), ("StepStone DE", make_link("www.stepstone.de", ["jobs", f"in-{slug}"]))], "at": [("Karriere.at", make_link("www.karriere.at", ["jobs", slug])), ("Indeed AT", make_link("https://indeed.com", ["jobs"], {"l": city}))]}
+        for name, u in links.get(country, links["ch"]): res.append({"title": tr(f"تمام آگهی‌های استخدام امروز در {city}", lang), "loc": f"🌐 {name}", "url": u})
     else:
-        links = {
-            "ch": [("Homegate.ch", make_link("www.homegate.ch", ["rent", "real-estate", f"city-{slug}", "matching-list"])), ("ImmoScout24.ch", make_link("www.immoscout24.ch", ["en", "real-estate", "rent", f"city-{slug}"]))],
-            "de": [("ImmoScout24.de", make_link("www.immobilienscout24.de", ["Suche", "de", slug, "wohnung-mieten"])), ("WG-Gesucht.de", make_link("www.wg-gesucht.de", [f"wohnungen-in-{slug}.0.2.1.0.html"]))],
-            "at": [("Willhaben.at", make_link("www.willhaben.at", ["iad", "immobilien", "mietwohnungen", "mietwohnung-angebote"], {"keyword": city})), ("ImmoScout24.at", make_link("www.immobilienscout24.at", ["regional", slug, "wohnung-mieten"]))]
-        }
-        for name, u in links.get(country, links["ch"]):
-            res.append({"title": tr(f"لیست خانه‌های اجاره‌ای جدید در {city}", lang), "loc": f"🏠 {name}", "url": u})
+        links = {"ch": [("Homegate.ch", make_link("www.homegate.ch", ["rent", "real-estate", f"city-{slug}", "matching-list"])), ("ImmoScout24.ch", make_link("www.immoscout24.ch", ["en", "real-estate", "rent", f"city-{slug}"]))], "de": [("ImmoScout24.de", make_link("www.immobilienscout24.de", ["Suche", "de", slug, "wohnung-mieten"])), ("WG-Gesucht.de", make_link("www.wg-gesucht.de", [f"wohnungen-in-{slug}.0.2.1.0.html"]))], "at": [("Willhaben.at", make_link("www.willhaben.at", ["iad", "immobilien", "mietwohnungen", "mietwohnung-angebote"], {"keyword": city})), ("ImmoScout24.at", make_link("www.immobilienscout24.at", ["regional", slug, "wohnung-mieten"]))]}
+        for name, u in links.get(country, links["ch"]): res.append({"title": tr(f"لیست خانه‌های اجاره‌ای جدید در {city}", lang), "loc": f"🏠 {name}", "url": u})
     return res
 
 def send_results(chat_id, uid, city):
     lang = get_lang(uid)
     t = TEXTS[lang]
-    country = users.get(uid, {}).get("country", "ch")
-    stype = users.get(uid, {}).get("type", "job")
     bot.send_message(chat_id, t["searching"])
-    for item in get_listings(country, stype, city, lang):
+    for item in get_listings(users.get(uid, {}).get("country", "ch"), users.get(uid, {}).get("type", "job"), city, lang):
         try:
             m = InlineKeyboardMarkup()
             m.add(InlineKeyboardButton(t["open_link"], url=item["url"]))
             bot.send_message(chat_id, f"{item['title']}\n{item['loc']}", reply_markup=m)
-        except Exception as e:
-            print("Send error:", e)
+        except Exception: pass
     nav = InlineKeyboardMarkup(row_width=1)
     try:
         un = bot.get_me().username
-        share_link = make_link("t.me", ["share", "url"], {"url": make_link("t.me", [un])})
-        nav.add(InlineKeyboardButton(t["share"], url=share_link))
-    except Exception:
-        pass
+        nav.add(InlineKeyboardButton(t["share"], url=make_link("t.me", ["share", "url"], {"url": make_link("t.me", [un])})))
+    except Exception: pass
     nav.add(InlineKeyboardButton(t["back"], callback_data="main_menu"))
     bot.send_message(chat_id, "✅", reply_markup=nav)
 
@@ -162,8 +120,7 @@ def callbacks(call):
     elif d.startswith("city_"):
         users.setdefault(uid, {})["wait"] = False
         send_results(cid, uid, d.split("_", 1)[1])
-    elif d == "main_menu":
-        show_countries(cid, uid)
+    elif d == "main_menu": show_countries(cid, uid)
 
 @bot.message_handler(func=lambda message: True)
 def text_msg(message):
@@ -171,8 +128,27 @@ def text_msg(message):
     if users.get(uid, {}).get("wait"):
         users[uid]["wait"] = False
         send_results(message.chat.id, uid, message.text.strip())
-    else:
-        send_welcome(message)
+    else: send_welcome(message)
+
+def auto_poster():
+    time.sleep(15)
+    cycle = [("de", "Berlin"), ("ch", "Zürich"), ("at", "Wien"), ("de", "München"), ("ch", "Basel"), ("de", "Frankfurt")]
+    idx = 0
+    while True:
+        try:
+            country, city = cycle[idx % len(cycle)]
+            idx += 1
+            un = bot.get_me().username
+            items = get_listings(country, "job", city, "fa")
+            if items:
+                txt = f"📢 Stellenangebote & Jobs in {city}\n💼 جدیدترین آگهی‌های استخدام امروز در شهر {city}\n\n🔍 جستجوی رایگان کار و خانه در تمام شهرهای آلمان 🇩🇪، سوئیس 🇨🇭 و اتریش 🇦🇹:\n🤖 @{un}"
+                m = InlineKeyboardMarkup(row_width=1)
+
+                 m.add(InlineKeyboardButton(f"🔗 مشاهده آگهی‌های {city}", url=items[0]["url"]), InlineKeyboardButton("🤖 ورود به ربات جستجوی رایگان", url=make_link("t.me", [un])))
+                bot.send_message(CHANNEL_ID, txt, reply_markup=m)
+        except Exception as e:
+            print("Channel error:", e)
+        time.sleep(10800)
 
 @app.route('/')
 def home():
@@ -180,5 +156,6 @@ def home():
 
 if __name__ == "__main__":
     threading.Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))).start()
+    threading.Thread(target=auto_poster, daemon=True).start()
     bot.infinity_polling()
 
