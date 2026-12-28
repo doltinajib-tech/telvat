@@ -2,3 +2,5 @@ pyTelegramBotAPI
 requests
 flask
 deep-translator
+google-genai
+gTTS
