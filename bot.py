@@ -273,14 +273,28 @@ def send_results(chat_id, uid, city):
     nav.add(InlineKeyboardButton(t["back"], callback_data="main_menu"))
     bot.send_message(chat_id, "✅", reply_markup=nav)
 
+import threading
+
 
 @bot.callback_query_handler(func=lambda call: True)
-def callbacks(call):
+def callback(call):
     uid, cid, d = call.from_user.id, call.message.chat.id, call.data
     bot.answer_callback_query(call.id)
 
     if d.startswith("lang_"):
-        users[uid] = {"lang": d.split("_")[1]}
+        users.setdefault(uid, {})["lang"] = d.split("_")[1]
         show_countries(cid, uid)
     elif d.startswith("country_"):
         users.setdefault(uid, {})["country"] = d.split("_")[1]
+
+
+@app.route("/")
+def index():
+    return "Bot is running!"
+
+
+if name == "main":
+    threading.Thread(
+        target=lambda: bot.infinity_polling(skip_pending=True), daemon=True
+    ).start()
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
