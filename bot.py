@@ -340,10 +340,9 @@ if __name__ == "__main__":
         ).start()
 
     print("Bot is running...")
-
-    bot.infinity_polling(
-        skip_pending=True,
-        timeout=30,
-        long_polling_timeout=30
-    )
-
+    while True:
+        try:
+            bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
+        except Exception:
+            time.sleep(5)
+    
