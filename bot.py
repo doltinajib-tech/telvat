@@ -156,10 +156,8 @@ def home():
     return "Bot is alive!"
     # --- شروع کدهای معلم زنده زبان ---
 ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
-
 # حتما لینک سرور خودتان (مثلا لینک Render) را جایگزین لینک زیر کنید
-WEBAPP_URL = os.environ.get("RENDER_EXTERNAL_URL", "") + "/learn
-
+WEBAPP_URL = os.environ.get("RENDER_EXTERNAL_URL", "") + "/learn"
 
 @app.route('/learn')
 def cartoon_teacher_page():
