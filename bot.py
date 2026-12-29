@@ -276,17 +276,37 @@ def send_results(chat_id, uid, city):
 import threading
 
 
+import threading
+
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
     uid, cid, d = call.from_user.id, call.message.chat.id, call.data
     bot.answer_callback_query(call.id)
+    t = TEXTS[get_lang(uid)]
 
     if d.startswith("lang_"):
         users.setdefault(uid, {})["lang"] = d.split("_")[1]
         show_countries(cid, uid)
+
     elif d.startswith("country_"):
         users.setdefault(uid, {})["country"] = d.split("_")[1]
+        m = InlineKeyboardMarkup(row_width=2)
+        m.add(
+            InlineKeyboardButton(t.get("job", "💼 Job / کار"), callback_data="type_job"),
+            InlineKeyboardButton(t.get("home", "🏠 Home / خانه"), callback_data="type_home")
+        )
+        bot.send_message(cid, t.get("ask_type", "🔍 چه چیزی جستجو می‌کنید؟"), reply_markup=m)
 
+    elif d.startswith("type_"):
+        users.setdefault(uid, {})["type"] = d.split("_")[1]
+        show_cities(cid, uid)
+
+    elif d.startswith("city_"):
+        city = d.split("_", 1)[1]
+        send_results(cid, uid, city)
+
+    elif d == "main_menu":
+        show_countries(cid, uid)
 
 @app.route("/")
 def index():
@@ -294,4 +314,4 @@ def index():
 
 threading.Thread(target=lambda: bot.infinity_polling(skip_pending=True), daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
-    
+
