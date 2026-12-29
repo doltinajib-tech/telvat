@@ -144,17 +144,3 @@ def auto_poster():
                 txt = f"📢 Stellenangebote & Jobs in {city}\n💼 جدیدترین آگهی‌های استخدام امروز در شهر {city}\n\n🔍 جستجوی رایگان کار و خانه در تمام شهرهای آلمان 🇩🇪، سوئیس 🇨🇭 و اتریش 🇦🇹:\n🤖 @{un}"
                 m = InlineKeyboardMarkup(row_width=1)
 
-                 m.add(InlineKeyboardButton(f"🔗 مشاهده آگهی‌های {city}", url=items[0]["url"]), InlineKeyboardButton("🤖 ورود به ربات جستجوی رایگان", url=make_link("t.me", [un])))
-                bot.send_message(CHANNEL_ID, txt, reply_markup=m)
-        except Exception as e:
-            print("Channel error:", e)
-        time.sleep(10800)
-
-@app.route('/')
-def home():
-    return "Bot is alive!"
-
-if __name__ == "__main__":
-    threading.Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))).start()
-    threading.Thread(target=auto_poster, daemon=True).start()
-    bot.infinity_polling()
