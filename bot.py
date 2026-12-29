@@ -1,5 +1,5 @@
 import os, time, threading, urllib.parse, requests, telebot
-from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, WebApplnfo
+from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 from flask import Flask, send_file
 from deep_translator import GoogleTranslator
 from google import genai
@@ -166,7 +166,7 @@ def cartoon_teacher_page():
 @bot.callback_query_handler(func=lambda call: call.data == "menu_learn")
 def open_cartoon_teacher(call):
     markup = InlineKeyboardMarkup()
-    markup.add(InlineKeyboardButton("🎬 شروع کلاس زنده با کارتونک", web_app=WebAppInfo(url=WEBAPP_URL)))
+    markup.add(InlineKeyboardButton("🎬 شروع کلاس زنده با کارتونک", web_app={"url": WEBAPP_URL}))
     markup.add(InlineKeyboardButton("🔙 بازگشت", callback_data="main_menu"))
     bot.edit_message_text(
         chat_id=call.message.chat.id,
@@ -214,7 +214,7 @@ def smart_teacher_command(message):
 
         markup = InlineKeyboardMarkup()
         if message.chat.type == "private":
-            markup.add(InlineKeyboardButton("🎬 تدریس زنده با کارتونک", web_app=WebAppInfo(url=live_cartoon_url)))
+        markup.add(InlineKeyboardButton("🎬 تدریس زنده با کارتونک", web_app={"url": live_cartoon_url}))
         else:
             bot_username = bot.get_me().username
             markup.add(InlineKeyboardButton("🎬 تدریس زنده با کارتونک", url=f"https://t.me{bot_username}?start=cartoon"))
@@ -224,6 +224,7 @@ def smart_teacher_command(message):
             f"🇬🇧 **English:** `{english_sentence}`\n\n"
             f"📖 **توضیح معلم:** {persian_note}"
         )
+    
 
         with open(voice_file, "rb") as voice:
             bot.send_voice(message.chat.id, voice, caption=reply_text, parse_mode="Markdown", reply_to_message_id=message.message_id, reply_markup=markup)
