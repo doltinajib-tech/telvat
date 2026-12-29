@@ -292,9 +292,6 @@ def callback(call):
 def index():
     return "Bot is running!"
 
-
-if name == "main":
-    threading.Thread(
-        target=lambda: bot.infinity_polling(skip_pending=True), daemon=True
-    ).start()
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
+threading.Thread(target=lambda: bot.infinity_polling(skip_pending=True), daemon=True).start()
+app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
+    
