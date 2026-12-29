@@ -215,7 +215,7 @@ def smart_teacher_command(message):
         markup = InlineKeyboardMarkup()
         if message.chat.type == "private":
         markup.add(InlineKeyboardButton("🎬 تدریس زنده با کارتون", web_app={"url": live_cartoon_url}))
-    else:
+        else:  
         bot_username = bot.get_me().username
 
             markup.add(InlineKeyboardButton("🎬 تدریس زنده با کارتونک", url=f"https://t.me{bot_username}?start=cartoon"))
